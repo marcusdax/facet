@@ -6,6 +6,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MasternexFacetCodeVerifier, buildQtoMerkleDossier } from './masternex-facet-engine.mjs';
+
+const facetCodeVerifier = new MasternexFacetCodeVerifier();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,12 +151,49 @@ const server = http.createServer(async (req, res) => {
 
   // Dashboard serving
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/facet' || url.pathname === '/facet.html') {
-    const htmlPath = path.join(BRAIN_DIR, 'facet.html');
+    const localFacetPath = path.join(__dirname, 'facet.html');
+    const htmlPath = fs.existsSync(localFacetPath) ? localFacetPath : path.join(BRAIN_DIR, 'facet.html');
     if (fs.existsSync(htmlPath)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fs.readFileSync(htmlPath));
       return;
     }
+  }
+
+  // MASTERNEX Symbolic Building Code Verification (BNE)
+  if (url.pathname === '/api/masternex/code-verify' && req.method === 'POST') {
+    let bodyData = '';
+    req.on('data', chunk => { bodyData += chunk; });
+    req.on('end', () => {
+      try {
+        const payload = bodyData ? JSON.parse(bodyData) : {};
+        const report = facetCodeVerifier.verifyBuildingCodeCompliance(payload);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(report));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: err.message } }));
+      }
+    });
+    return;
+  }
+
+  // MASTERNEX ACP-SQL Quantity Takeoff (QTO) & Underwriting Merkle Dossier
+  if (url.pathname === '/api/masternex/qto-dossier' && (req.method === 'POST' || req.method === 'GET')) {
+    let bodyData = '';
+    req.on('data', chunk => { bodyData += chunk; });
+    req.on('end', () => {
+      try {
+        const payload = bodyData ? JSON.parse(bodyData) : {};
+        const dossier = buildQtoMerkleDossier(payload);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(dossier));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: err.message } }));
+      }
+    });
+    return;
   }
 
   res.writeHead(404, { 'Content-Type': 'application/json' });
